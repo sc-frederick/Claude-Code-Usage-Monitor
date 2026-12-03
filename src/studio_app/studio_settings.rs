@@ -228,7 +228,7 @@ impl StudioApp {
         changed |= ui
             .add(
                 crate::ui::components::text_field::singleline(&mut hub.url)
-                    .hint_text("https://hub.example.ts.net:8318"),
+                    .hint_text("https://example.com:8318"),
             )
             .lost_focus();
         ui.label(
@@ -237,7 +237,7 @@ impl StudioApp {
         );
         changed |= ui
             .add(
-                crate::ui::components::text_field::singleline(&mut hub.key_credential)
+                crate::ui::components::text_field::singleline(&mut hub.key_target)
                     .hint_text("ClaudeCodeUsageMonitor/cliproxyapi"),
             )
             .lost_focus();

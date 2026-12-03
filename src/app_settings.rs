@@ -394,7 +394,8 @@ pub fn save_settings(settings: &SettingsFile) -> Result<(), String> {
 }
 
 fn decode_settings(content: &str) -> Option<SettingsFile> {
-    let value: serde_json::Value = serde_json::from_str(content).ok()?;
+    let mut value: serde_json::Value = serde_json::from_str(content).ok()?;
+    rename_legacy_hub_key_field(&mut value);
     let legacy_placement_pending = value.as_object().is_some_and(|object| {
         object.contains_key("tray_offset") || object.contains_key("taskbar_index")
     });
@@ -405,6 +406,22 @@ fn decode_settings(content: &str) -> Option<SettingsFile> {
     settings.legacy_placement_pending = legacy_placement_pending;
     settings.legacy_visibility_pending = legacy_visibility_pending;
     Some(settings)
+}
+
+/// Earlier builds saved the hub's Credential Manager target name as
+/// `accounts.cliproxy.key_credential`; it is `key_target` now. Renamed here
+/// rather than with a serde alias so the settings type never names a
+/// credential-like field.
+fn rename_legacy_hub_key_field(value: &mut serde_json::Value) {
+    let Some(hub) = value
+        .pointer_mut("/accounts/cliproxy")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    if let Some(target) = hub.remove("key_credential") {
+        hub.entry("key_target").or_insert(target);
+    }
 }
 
 fn settings_json(settings: &SettingsFile) -> serde_json::Value {
@@ -623,6 +640,31 @@ mod tests {
             decoded.normalize();
             assert_eq!(decoded.poll_interval_ms, default_poll_interval());
         }
+    }
+
+    #[test]
+    fn hub_key_target_saved_under_its_old_name_still_loads() {
+        let old = decode_settings(
+            r#"{"accounts":{"cliproxy":{"url":"https://example.com:8318","key_credential":"hub-management"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(old.accounts.cliproxy.key_target, "hub-management");
+        assert!(old.accounts.cliproxy.is_configured());
+        let saved = settings_json(&old);
+        assert_eq!(
+            saved["accounts"]["cliproxy"]["key_target"],
+            "hub-management"
+        );
+        assert!(saved["accounts"]["cliproxy"]
+            .get("key_credential")
+            .is_none());
+
+        // A file that already has the new name keeps it.
+        let both = decode_settings(
+            r#"{"accounts":{"cliproxy":{"key_target":"new","key_credential":"old"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(both.accounts.cliproxy.key_target, "new");
     }
 
     #[test]

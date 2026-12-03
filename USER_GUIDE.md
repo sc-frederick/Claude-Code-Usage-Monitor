@@ -108,7 +108,7 @@ stored on the server.
    which prompts for the key. Alternatively, put the key alone in a file that
    only your user can read.
 2. Open **Settings > CLIProxyAPI hub**. Enter the server URL, such as
-   `https://hub.example.ts.net:8318`, and the credential target or key file.
+   `https://example.com:8318`, and the credential target or key file.
 3. Click **Add hub accounts**. Each enabled Claude, Codex and xAI account on the
    server becomes a monitored account under its provider, named by its email.
 4. Under each provider's **Accounts**, choose the default account, and clear

@@ -133,8 +133,8 @@ fn accounts_from_response(response: AuthFilesResponse) -> Vec<HubAccount> {
 
 /// The management key, read from where the settings say it lives.
 fn management_key(settings: &CliProxySettings) -> Result<String, PollError> {
-    let key = if !settings.key_credential.trim().is_empty() {
-        windows_credentials::read_generic(settings.key_credential.trim())
+    let key = if !settings.key_target.trim().is_empty() {
+        windows_credentials::read_generic(settings.key_target.trim())
     } else {
         let path = crate::accounts::expand_path(std::path::Path::new(settings.key_file.trim()));
         path.and_then(|path| std::fs::read_to_string(path).ok())
@@ -372,7 +372,7 @@ pub(super) fn source_signature(settings: &CliProxySettings, auth: &str) -> Strin
     crate::accounts::fingerprint(&format!(
         "cliproxy|{}|{}|{}|{auth}",
         settings.management_base().unwrap_or_default(),
-        settings.key_credential.trim(),
+        settings.key_target.trim(),
         settings.key_file.trim(),
     ))
 }
@@ -475,19 +475,19 @@ mod tests {
     #[test]
     fn management_base_accepts_origin_or_full_path() {
         let mut settings = CliProxySettings {
-            url: "https://hub.example:8318/".into(),
+            url: "https://hub.example.com:8318/".into(),
             ..Default::default()
         };
         assert_eq!(
             settings.management_base().as_deref(),
-            Some("https://hub.example:8318/v0/management")
+            Some("https://hub.example.com:8318/v0/management")
         );
-        settings.url = "https://hub.example:8318/v8/management".into();
+        settings.url = "https://hub.example.com:8318/v8/management".into();
         assert_eq!(
             settings.management_base().as_deref(),
-            Some("https://hub.example:8318/v0/management")
+            Some("https://hub.example.com:8318/v0/management")
         );
-        settings.url = "hub.example:8318".into();
+        settings.url = "hub.example.com:8318".into();
         assert_eq!(settings.management_base(), None);
     }
 
@@ -513,12 +513,12 @@ mod tests {
     #[test]
     fn signature_changes_with_key_location() {
         let mut settings = CliProxySettings {
-            url: "https://hub.example".into(),
-            key_credential: "one".into(),
+            url: "https://hub.example.com".into(),
+            key_target: "one".into(),
             ..Default::default()
         };
         let first = source_signature(&settings, "a.json");
-        settings.key_credential = "two".into();
+        settings.key_target = "two".into();
         assert_ne!(first, source_signature(&settings, "a.json"));
     }
 }

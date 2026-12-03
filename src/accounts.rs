@@ -215,18 +215,20 @@ pub struct AccountSettings {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CliProxySettings {
-    /// Server origin, such as `https://hub.example.ts.net:8318`. A trailing
+    /// Server origin, such as `https://example.com:8318`. A trailing
     /// `/v0/management` is accepted.
     pub url: String,
-    /// Windows Credential Manager generic credential holding the key.
-    pub key_credential: String,
-    /// File holding only the key; used when `key_credential` is empty.
+    /// Target name of the Windows Credential Manager generic entry holding
+    /// the key. Only the name is stored here, never the key. Older settings
+    /// files call it `key_credential`; `app_settings` renames it on load.
+    pub key_target: String,
+    /// File holding only the key; used when `key_target` is empty.
     pub key_file: String,
 }
 
 impl CliProxySettings {
     pub fn is_configured(&self) -> bool {
-        let has_key = !self.key_credential.trim().is_empty() || !self.key_file.trim().is_empty();
+        let has_key = !self.key_target.trim().is_empty() || !self.key_file.trim().is_empty();
         !self.url.trim().is_empty() && has_key
     }
 
