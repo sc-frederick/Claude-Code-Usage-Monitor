@@ -102,15 +102,21 @@ impl ProviderAccounts {
             .or_else(|| self.profiles.iter().find(|profile| profile.enabled))
     }
 
+    /// Adds an unmonitored account, or a monitored one when no other account
+    /// is monitored, so an emptied list can be restored with one click.
     pub fn add(&mut self) {
         self.normalize();
+        let enabled = !self.profiles.iter().any(|profile| profile.enabled);
         let (id, number) = self.allocate_id();
         self.profiles.push(AccountProfile {
             id,
             name: format!("Account {number}"),
-            enabled: false,
+            enabled,
             ..Default::default()
         });
+        if enabled {
+            self.normalize();
+        }
     }
 
     /// Add a monitored profile for a hub account unless one already tracks it.
@@ -134,6 +140,28 @@ impl ProviderAccounts {
         });
         self.normalize();
         true
+    }
+
+    /// Remove hub profiles whose account `listed` says the hub no longer has,
+    /// such as one whose subscription ended. The last profile always stays.
+    /// Returns how many were removed.
+    pub fn remove_cliproxy_unlisted(&mut self, listed: impl Fn(&str) -> bool) -> usize {
+        let before = self.profiles.len();
+        let mut kept = Vec::with_capacity(before);
+        let mut remaining = before;
+        for profile in std::mem::take(&mut self.profiles) {
+            if remaining > 1 && profile.uses_cliproxy() && !listed(&profile.cliproxy_auth) {
+                remaining -= 1;
+                continue;
+            }
+            kept.push(profile);
+        }
+        self.profiles = kept;
+        let removed = before - self.profiles.len();
+        if removed > 0 {
+            self.normalize();
+        }
+        removed
     }
 
     fn allocate_id(&mut self) -> (String, usize) {
@@ -209,18 +237,20 @@ pub struct AccountSettings {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CliProxySettings {
-    /// Server origin, such as `https://hub.example.ts.net:8318`. A trailing
+    /// Server origin, such as `https://example.com:8318`. A trailing
     /// `/v0/management` is accepted.
     pub url: String,
-    /// Windows Credential Manager generic credential holding the key.
-    pub key_credential: String,
-    /// File holding only the key; used when `key_credential` is empty.
+    /// Target name of the Windows Credential Manager generic entry holding
+    /// the key. Only the name is stored here, never the key. Older settings
+    /// files call it `key_credential`; `app_settings` renames it on load.
+    pub key_target: String,
+    /// File holding only the key; used when `key_target` is empty.
     pub key_file: String,
 }
 
 impl CliProxySettings {
     pub fn is_configured(&self) -> bool {
-        let has_key = !self.key_credential.trim().is_empty() || !self.key_file.trim().is_empty();
+        let has_key = !self.key_target.trim().is_empty() || !self.key_file.trim().is_empty();
         !self.url.trim().is_empty() && has_key
     }
 
@@ -352,6 +382,24 @@ mod tests {
         reloaded.add();
         assert_ne!(reloaded.profiles.last().unwrap().id, removed_id);
         assert!(reloaded.used_ids.contains(&removed_id));
+    }
+
+    #[test]
+    fn adding_to_an_emptied_list_monitors_and_selects_the_new_account() {
+        let mut accounts: ProviderAccounts = serde_json::from_str(
+            r#"{"profiles":[],"selected":"","used_ids":["account_1","default"]}"#,
+        )
+        .unwrap();
+        assert!(accounts.selected().is_none());
+        accounts.add();
+        let added = accounts.selected().unwrap();
+        assert!(added.enabled);
+        assert_eq!(added.id, "account_2");
+        assert!(added.config_dir.is_empty() && added.credentials_path.is_empty());
+        assert_eq!(accounts.selected, "account_2");
+        accounts.add();
+        assert!(!accounts.profiles[1].enabled);
+        assert_eq!(accounts.selected, "account_2");
     }
 
     #[test]

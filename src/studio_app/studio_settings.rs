@@ -228,7 +228,7 @@ impl StudioApp {
         changed |= ui
             .add(
                 crate::ui::components::text_field::singleline(&mut hub.url)
-                    .hint_text("https://hub.example.ts.net:8318"),
+                    .hint_text("https://example.com:8318"),
             )
             .lost_focus();
         ui.label(
@@ -237,7 +237,7 @@ impl StudioApp {
         );
         changed |= ui
             .add(
-                crate::ui::components::text_field::singleline(&mut hub.key_credential)
+                crate::ui::components::text_field::singleline(&mut hub.key_target)
                     .hint_text("ClaudeCodeUsageMonitor/cliproxyapi"),
             )
             .lost_focus();
@@ -282,7 +282,7 @@ fn add_hub_accounts(
 ) -> Result<String, String> {
     let hub_accounts = crate::poller::cliproxy::list_accounts(&accounts.cliproxy)
         .map_err(|error| error.message(language))?;
-    let sync = crate::poller::cliproxy::add_missing_profiles(accounts, &hub_accounts);
+    let sync = crate::poller::cliproxy::sync_with_hub(accounts, &hub_accounts);
     Ok(format!(
         "{} {}, {} {}",
         sync.supported,
@@ -320,6 +320,8 @@ fn account_settings(
                 });
         });
         let mut remove = None;
+        // The last account stays: without one, the provider polls nothing.
+        let removable = accounts.profiles.len() > 1;
         for (index, profile) in accounts.profiles.iter_mut().enumerate() {
             ui.push_id(profile.id.clone(), |ui| {
                 ui.separator();
@@ -328,7 +330,7 @@ fn account_settings(
                     let name = ui.add(crate::ui::components::text_field::singleline(&mut profile.name)
                         .desired_width(220.0).hint_text(language.text("Account name")));
                     changed |= name.lost_focus();
-                    if ui.button(language.text("Remove")).clicked() { remove = Some(index); }
+                    if ui.add_enabled(removable, egui::Button::new(language.text("Remove"))).clicked() { remove = Some(index); }
                 });
                 if profile.uses_cliproxy() {
                     ui.weak(format!("{}: {}", language.text("CLIProxyAPI hub account"), profile.cliproxy_auth));
