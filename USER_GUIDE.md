@@ -108,15 +108,17 @@ stored on the server.
    which prompts for the key. Alternatively, put the key alone in a file that
    only your user can read.
 2. Open **Settings > CLIProxyAPI hub**. Enter the server URL, such as
-   `https://hub.example.ts.net:8318`, and the credential target or key file.
+   `https://example.com:8318`, and the credential target or key file.
 3. Click **Add hub accounts**. Each enabled Claude, Codex and xAI account on the
    server becomes a monitored account under its provider, named by its email.
 4. Under each provider's **Accounts**, choose the default account, and clear
    **Monitor** on the local login if it no longer reflects your usage.
 
 After that, each poll checks the server for accounts signed in since, and adds a
-monitored account for each new one. To stop watching a hub account, clear its
-**Monitor** box; a removed account comes back at the next poll.
+monitored account for each new one. An account the server no longer lists, such
+as one whose subscription ended and was removed from the hub, is removed here
+too. To stop watching a hub account, clear its **Monitor** box; an account you
+remove here comes back at the next poll while the server still lists it.
 
 The plain `claude.*`, `codex.*` and `grok.*` bindings follow the default account.
 A custom theme can show the others with `accounts.<provider>.<id>.*`, and the
@@ -142,6 +144,23 @@ The setting saves automatically. The default theme and Compact Fluent Quad
 support both directions. Custom themes need to support this setting too; a
 theme that always displays consumed usage may stay unchanged. See the
 [theme binding notes](README.md#usage) if you are editing usage expressions.
+
+## OpenCode Go weekly and monthly limits
+
+The default `opencode.weekly` row shows whichever limit has the higher
+percentage used. To always show seven days, duplicate your theme in Theme
+Studio and set the text layer's **Render** expression to
+`opencode.limits.weekly_7d.available`. Use this template for the percentage
+and time until reset, following your **Usage direction** setting.
+
+```text
+{opencode.limits.weekly_7d.label} {opencode.limits.weekly_7d.display:usage_line}
+```
+
+For a matching progress bar, use the same **Render** expression and set its
+value to `opencode.limits.weekly_7d.display`. For a monthly row, replace
+`opencode.limits.weekly_7d` with `opencode.monthly`. After an upgrade, refresh
+OpenCode Go once to populate the seven-day reading in older caches.
 
 ## Claude extra limits in custom themes
 

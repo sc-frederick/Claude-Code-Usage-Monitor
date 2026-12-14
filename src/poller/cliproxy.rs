@@ -133,8 +133,8 @@ fn accounts_from_response(response: AuthFilesResponse) -> Vec<HubAccount> {
 
 /// The management key, read from where the settings say it lives.
 fn management_key(settings: &CliProxySettings) -> Result<String, PollError> {
-    let key = if !settings.key_credential.trim().is_empty() {
-        windows_credentials::read_generic(settings.key_credential.trim())
+    let key = if !settings.key_target.trim().is_empty() {
+        windows_credentials::read_generic(settings.key_target.trim())
     } else {
         let path = crate::accounts::expand_path(std::path::Path::new(settings.key_file.trim()));
         path.and_then(|path| std::fs::read_to_string(path).ok())
@@ -200,15 +200,32 @@ pub struct HubSync {
     pub supported: usize,
     /// Profiles created for accounts no profile tracked yet.
     pub added: usize,
+    /// Profiles removed because the hub no longer lists their account.
+    pub removed: usize,
 }
 
-/// Add a monitored profile for every enabled, supported hub account that no
-/// profile tracks. A profile the user disabled still counts as tracking.
-pub fn add_missing_profiles(
+impl HubSync {
+    pub fn changed(&self) -> bool {
+        self.added > 0 || self.removed > 0
+    }
+}
+
+/// Match profiles to the hub's accounts. Every enabled, supported hub account
+/// gets a monitored profile unless one tracks it; a profile the user disabled
+/// still counts as tracking. A profile whose account the hub no longer lists,
+/// such as one whose subscription ended, is removed.
+pub fn sync_with_hub(
     settings: &mut crate::accounts::AccountSettings,
     hub_accounts: &[HubAccount],
 ) -> HubSync {
     let mut sync = HubSync::default();
+    for provider in [ProviderId::Claude, ProviderId::Codex, ProviderId::Grok] {
+        if let Some(profiles) = settings.get_mut(provider) {
+            sync.removed += profiles.remove_cliproxy_unlisted(|auth| {
+                hub_accounts.iter().any(|account| account.auth == auth)
+            });
+        }
+    }
     for account in hub_accounts.iter().filter(|account| !account.disabled) {
         let Some(profiles) = account
             .provider
@@ -222,8 +239,8 @@ pub fn add_missing_profiles(
     sync
 }
 
-/// Profiles for hub accounts signed in since the last check, so a new hub
-/// account is monitored without visiting Settings. Uses the poll cycle's
+/// Profiles for hub accounts signed in since the last check, and none for
+/// accounts removed from the hub, without visiting Settings. Uses the poll cycle's
 /// cached account list.
 pub fn sync_profiles(
     settings: &mut crate::accounts::AccountSettings,
@@ -232,7 +249,7 @@ pub fn sync_profiles(
         return Ok(HubSync::default());
     }
     let hub_accounts = cached_accounts(&settings.cliproxy)?;
-    Ok(add_missing_profiles(settings, &hub_accounts))
+    Ok(sync_with_hub(settings, &hub_accounts))
 }
 
 type AccountCache = Option<(CliProxySettings, Instant, Vec<HubAccount>)>;
@@ -372,7 +389,7 @@ pub(super) fn source_signature(settings: &CliProxySettings, auth: &str) -> Strin
     crate::accounts::fingerprint(&format!(
         "cliproxy|{}|{}|{}|{auth}",
         settings.management_base().unwrap_or_default(),
-        settings.key_credential.trim(),
+        settings.key_target.trim(),
         settings.key_file.trim(),
     ))
 }
@@ -430,12 +447,13 @@ mod tests {
             hub_account("claude-off.json", Some(ProviderId::Claude), true),
             hub_account("gemini-d.json", None, false),
         ];
-        let first = add_missing_profiles(&mut settings, &hub);
+        let first = sync_with_hub(&mut settings, &hub);
         assert_eq!(
             first,
             HubSync {
                 supported: 3,
-                added: 3
+                added: 3,
+                removed: 0
             }
         );
 
@@ -446,12 +464,13 @@ mod tests {
             Some(ProviderId::Claude),
             false,
         ));
-        let second = add_missing_profiles(&mut settings, &hub);
+        let second = sync_with_hub(&mut settings, &hub);
         assert_eq!(
             second,
             HubSync {
                 supported: 4,
-                added: 1
+                added: 1,
+                removed: 0
             }
         );
         let claude: Vec<_> = settings
@@ -469,25 +488,70 @@ mod tests {
                 ("claude-e.json", "claude-e.json label"),
             ]
         );
-        assert_eq!(add_missing_profiles(&mut settings, &hub).added, 0);
+        assert_eq!(sync_with_hub(&mut settings, &hub).added, 0);
+    }
+
+    #[test]
+    fn profiles_of_accounts_gone_from_the_hub_are_removed() {
+        let mut settings = crate::accounts::AccountSettings::default();
+        settings.normalize();
+        // The local login stays, as do profiles of accounts the hub disabled.
+        let mut hub = vec![
+            hub_account("claude-a.json", Some(ProviderId::Claude), false),
+            hub_account("claude-b.json", Some(ProviderId::Claude), false),
+            hub_account("codex-c.json", Some(ProviderId::Codex), false),
+        ];
+        sync_with_hub(&mut settings, &hub);
+        settings.claude.selected = settings.claude.profiles[2].id.clone();
+        hub.remove(1);
+        hub[0].disabled = true;
+        let sync = sync_with_hub(&mut settings, &hub);
+        assert_eq!((sync.added, sync.removed), (0, 1));
+        let claude: Vec<_> = settings
+            .claude
+            .profiles
+            .iter()
+            .map(|profile| profile.cliproxy_auth.as_str())
+            .collect();
+        assert_eq!(claude, ["", "claude-a.json"]);
+        assert_eq!(settings.claude.selected, "default");
+        assert_eq!(settings.codex.profiles.len(), 2);
+    }
+
+    #[test]
+    fn the_last_profile_stays_when_its_account_leaves_the_hub() {
+        let mut settings = crate::accounts::AccountSettings::default();
+        settings.normalize();
+        settings.claude.profiles.clear();
+        sync_with_hub(
+            &mut settings,
+            &[hub_account(
+                "claude-a.json",
+                Some(ProviderId::Claude),
+                false,
+            )],
+        );
+        assert_eq!(settings.claude.profiles.len(), 1);
+        assert_eq!(sync_with_hub(&mut settings, &[]).removed, 0);
+        assert_eq!(settings.claude.profiles.len(), 1);
     }
 
     #[test]
     fn management_base_accepts_origin_or_full_path() {
         let mut settings = CliProxySettings {
-            url: "https://hub.example:8318/".into(),
+            url: "https://hub.example.com:8318/".into(),
             ..Default::default()
         };
         assert_eq!(
             settings.management_base().as_deref(),
-            Some("https://hub.example:8318/v0/management")
+            Some("https://hub.example.com:8318/v0/management")
         );
-        settings.url = "https://hub.example:8318/v8/management".into();
+        settings.url = "https://hub.example.com:8318/v8/management".into();
         assert_eq!(
             settings.management_base().as_deref(),
-            Some("https://hub.example:8318/v0/management")
+            Some("https://hub.example.com:8318/v0/management")
         );
-        settings.url = "hub.example:8318".into();
+        settings.url = "hub.example.com:8318".into();
         assert_eq!(settings.management_base(), None);
     }
 
@@ -513,12 +577,12 @@ mod tests {
     #[test]
     fn signature_changes_with_key_location() {
         let mut settings = CliProxySettings {
-            url: "https://hub.example".into(),
-            key_credential: "one".into(),
+            url: "https://hub.example.com".into(),
+            key_target: "one".into(),
             ..Default::default()
         };
         let first = source_signature(&settings, "a.json");
-        settings.key_credential = "two".into();
+        settings.key_target = "two".into();
         assert_ne!(first, source_signature(&settings, "a.json"));
     }
 }

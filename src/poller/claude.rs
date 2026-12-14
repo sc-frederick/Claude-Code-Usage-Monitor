@@ -270,6 +270,13 @@ fn parse_usage_body(body: &mut ureq::Body) -> Result<UsageData, PollError> {
     validated_usage_from_response(response)
 }
 
+/// Parses a saved response body as a poll would, for the provider contract test
+/// in `poller::tests`.
+#[cfg(test)]
+pub(super) fn usage_from_fixture(body: &str) -> Option<UsageData> {
+    validated_usage_from_response(serde_json::from_str(body).ok()?).ok()
+}
+
 /// Parse a usage endpoint body fetched by someone else, such as a hub.
 pub(super) fn usage_from_json(body: &str) -> Result<UsageData, PollError> {
     let response: UsageResponse = serde_json::from_str(body).map_err(|error| {
