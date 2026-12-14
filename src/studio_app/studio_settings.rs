@@ -282,7 +282,7 @@ fn add_hub_accounts(
 ) -> Result<String, String> {
     let hub_accounts = crate::poller::cliproxy::list_accounts(&accounts.cliproxy)
         .map_err(|error| error.message(language))?;
-    let sync = crate::poller::cliproxy::add_missing_profiles(accounts, &hub_accounts);
+    let sync = crate::poller::cliproxy::sync_with_hub(accounts, &hub_accounts);
     Ok(format!(
         "{} {}, {} {}",
         sync.supported,

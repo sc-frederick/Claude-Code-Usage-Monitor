@@ -115,8 +115,10 @@ stored on the server.
    **Monitor** on the local login if it no longer reflects your usage.
 
 After that, each poll checks the server for accounts signed in since, and adds a
-monitored account for each new one. To stop watching a hub account, clear its
-**Monitor** box; a removed account comes back at the next poll.
+monitored account for each new one. An account the server no longer lists, such
+as one whose subscription ended and was removed from the hub, is removed here
+too. To stop watching a hub account, clear its **Monitor** box; an account you
+remove here comes back at the next poll while the server still lists it.
 
 The plain `claude.*`, `codex.*` and `grok.*` bindings follow the default account.
 A custom theme can show the others with `accounts.<provider>.<id>.*`, and the

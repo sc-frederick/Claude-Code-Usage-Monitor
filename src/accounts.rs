@@ -142,6 +142,28 @@ impl ProviderAccounts {
         true
     }
 
+    /// Remove hub profiles whose account `listed` says the hub no longer has,
+    /// such as one whose subscription ended. The last profile always stays.
+    /// Returns how many were removed.
+    pub fn remove_cliproxy_unlisted(&mut self, listed: impl Fn(&str) -> bool) -> usize {
+        let before = self.profiles.len();
+        let mut kept = Vec::with_capacity(before);
+        let mut remaining = before;
+        for profile in std::mem::take(&mut self.profiles) {
+            if remaining > 1 && profile.uses_cliproxy() && !listed(&profile.cliproxy_auth) {
+                remaining -= 1;
+                continue;
+            }
+            kept.push(profile);
+        }
+        self.profiles = kept;
+        let removed = before - self.profiles.len();
+        if removed > 0 {
+            self.normalize();
+        }
+        removed
+    }
+
     fn allocate_id(&mut self) -> (String, usize) {
         let mut number = 1;
         while self.used_ids.contains(&format!("account_{number}")) {

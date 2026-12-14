@@ -136,28 +136,31 @@ fn partial_poll_retry_delay_ms(
 }
 
 /// Add profiles for accounts signed in to the CLIProxyAPI hub since the last
-/// poll and save them, so Settings, the tooltip, and themes see them too.
+/// poll, remove those of accounts the hub dropped, and save them, so Settings, the tooltip, and themes see them too.
 /// Returns the accounts this poll should use.
 fn sync_hub_profiles(
     accounts: crate::accounts::AccountSettings,
 ) -> crate::accounts::AccountSettings {
     let mut synced = accounts.clone();
     match poller::cliproxy::sync_profiles(&mut synced) {
-        Ok(sync) if sync.added > 0 => {}
+        Ok(sync) if sync.changed() => {}
         Ok(_) => return accounts,
         Err(error) => {
             diagnose::log(format!("CLIProxyAPI account sync skipped: {error:?}"));
             return accounts;
         }
     }
-    // Apply the same additions to the file, keeping any other edits in it.
+    // Apply the same changes to the file, keeping any other edits in it.
     let mut persisted = load_settings();
     if persisted.accounts.cliproxy != accounts.cliproxy {
         return accounts;
     }
     match poller::cliproxy::sync_profiles(&mut persisted.accounts) {
-        Ok(sync) if sync.added > 0 => {
-            diagnose::log(format!("added {} CLIProxyAPI account profiles", sync.added));
+        Ok(sync) if sync.changed() => {
+            diagnose::log(format!(
+                "CLIProxyAPI account profiles: {} added, {} removed",
+                sync.added, sync.removed
+            ));
             save_settings_or_log(&persisted, "unable to save CLIProxyAPI account profiles");
         }
         Ok(_) => {}
